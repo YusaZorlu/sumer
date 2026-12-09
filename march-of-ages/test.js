@@ -277,8 +277,8 @@ for (let i = 0; i < 30; i++) G.step(s);
 G.UNITS.D_panzer.speed = 48; G.UNITS.W_inf.speed = 45; G.UNITS.W_lart.speed = 45;
 assert(s.units[3].tx === 1112, 'artillery should fire over its own tanks');
 
-// tower damage: 8% lower in the Bronze Age, 2% more off each age after
-assert(Math.abs(G.towerDmg(0) - 12 * 0.92) < 1e-9 && Math.abs(G.towerDmg(1) - 12 * 1.33 * 0.9) < 1e-9 && Math.abs(G.towerDmg(2) - 12 * 1.33 * 1.33 * 0.88) < 1e-9);
+// tower damage: 12 in the Bronze Age, 33% more each age
+assert(Math.abs(G.towerDmg(0) - 12) < 1e-9 && Math.abs(G.towerDmg(1) - 12 * 1.33) < 1e-9 && Math.abs(G.towerDmg(2) - 12 * 1.33 * 1.33) < 1e-9);
 
 // the computer defends its castle against a lone siege engine, even after spending its usual share for the age
 s = G.newState();
@@ -593,24 +593,4 @@ s.players[0].gold = 1e6; G.command(s, 0, { t: 'age', civ: 'usa' });
 assert(s.players[0].age === 8 && s.players[0].civ === 'all8' && !G.nextAge(s, s.players[0]), 'stops at the last age');
 G.command(s, 0, { t: 'age', civ: 'us9' }); assert(s.players[0].age === 8);
 for (let i = 0; i < 60 * 30; i++) { G.ai(s, 1); G.step(s); }
-// tower upgrades: from the Iron Age on, level n costs n x the age's base unit, +15% tower damage each (three levels), kept through the ages
-s = G.newState(); s.players[0].gold = 1e5;
-G.command(s, 0, { t: 'tower' }); assert(!s.players[0].tw, 'none in the Bronze Age');
-s.players[0].age = 1; s.players[0].civ = 'egypt';
-const base = G.UNITS[G.CIVS.egypt.units[0]].cost;
-for (let n = 1; n <= 4; n++) G.command(s, 0, { t: 'tower' });
-assert(s.players[0].tw === 3 && s.players[0].gold === 1e5 - base * 6 && G.towerCost(s, 0) === Infinity, 'three levels at 1x, 2x, 3x the base unit');
-s.players[0].age = 0; G.command(s, 0, { t: 'age', civ: 'egypt' }); s.players[0].gold = 1e5; G.command(s, 0, { t: 'age', civ: 'rome' });
-assert(s.players[0].tw === 3, 'levels stay through the ages');
-s = G.newState(); s.players[1].tw = 1;
-const tgt = { id: 1, p: 0, k: 's_light', x: G.BASE_X[1] - 60 - 11 - 100, hp: 1e6, cd: 99, tx: 0 }; s.units.push(tgt); s.players[1].cd = 0;
-G.step(s);
-assert(Math.abs(1e6 - tgt.hp - G.towerDmg(0) * 1.15 * (1 - G.UNITS.s_light.armor.ranged)) < 1e-6, 'level 1: +15% tower damage');
-// the computer buys a level while its castle is under attack, Easy stops at two
-for (const [lvl, want] of [[0, 2], [2, 3]]) {
-  s = G.newState(lvl); s.players.forEach(P => { P.age = 3; P.civ = 'byz'; }); s.players[1].gold = 1e5;
-  s.units.push({ id: 1, p: 0, k: 'm_inf', x: G.BASE_X[1] - 60 - 100, hp: 1e9, cd: 99, tx: 0 });
-  for (let i = 0; i < 30; i++) G.ai(s, 1);
-  assert(s.players[1].tw === want, `computer at ${G.LEVELS[lvl].name}: ${s.players[1].tw} tower levels`);
-}
 console.log('all checks passed');

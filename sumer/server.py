@@ -91,6 +91,7 @@ class Conn:
         self.writer = writer
         self.queue = asyncio.Queue()
         self.closed = False
+        self.heard = time.monotonic()   # when the other end last sent anything, a pong included
         self.task = asyncio.ensure_future(self.pump())
 
     async def pump(self):
@@ -139,6 +140,7 @@ class Conn:
         try:
             while True:
                 head = await self.reader.readexactly(2)
+                self.heard = time.monotonic()
                 fin, opcode = head[0] & 0x80, head[0] & 0x0F
                 masked, n = head[1] & 0x80, head[1] & 0x7F
                 if n == 126:
@@ -409,6 +411,56 @@ class Room:
 
 
 ROOMS = {}
+
+# ---- March of Ages: three tables of two ----
+# The first to sit at a table (seat 0) runs the game in their browser; the server only passes each message on to
+# the other seat and says when the other sits down or leaves. Nothing is kept, and no account is needed.
+TABLES = {n: [None, None] for n in (1, 2, 3)}
+TABLE_PING = 20   # seconds between pings to a seat (1 with --test)
+
+
+async def keep_seat(conn, every):
+    """Pings a seat every few seconds, which browsers answer by themselves. A player waiting at a table sends
+    nothing, and proxies close a quiet connection (Cloudflare after 100 s); a seat that has not answered for three
+    pings is let go, so a phone that lost its signal does not hold a table."""
+    while not conn.closed:
+        await asyncio.sleep(every)
+        if time.monotonic() - conn.heard > 3 * every:
+            conn.writer.transport.abort()   # its recv() ends, and serve_table frees the seat
+            return
+        if not conn.closed:
+            conn.queue.put_nowait(conn.frame(0x9, b""))
+
+
+async def serve_table(conn, n):
+    seats = TABLES.get(n)
+    seat = None if seats is None else 0 if seats[0] is None else 1 if seats[1] is None else None
+    if seat is None:
+        conn.send(b'{"full":1}')
+        return
+    seats[seat] = conn
+    conn.send(json.dumps({"seat": seat, "table": n}).encode())
+    if seat == 1 and seats[0]:
+        seats[0].send(b'{"joined":1}')
+    ping = asyncio.ensure_future(keep_seat(conn, 1 if ARGS.test else TABLE_PING))
+    try:
+        while True:
+            msg = await conn.recv()
+            if msg is None:
+                break
+            other = seats[1 - seat]
+            if other:
+                other.send(msg)
+    finally:
+        ping.cancel()
+        if seats[seat] is conn:   # not if the host's leaving already emptied the table
+            seats[seat] = None
+            other = seats[1 - seat]
+            if other:
+                other.send(b'{"left":1}')
+                if seat == 0:   # the game was in the host's browser: the table empties
+                    seats[1] = None
+                    other.close()
 PLAYING = {}   # account name (lower case) -> the room they are in
 STARTING = None   # rooms start and stop one at a time (an asyncio.Lock)
 
@@ -694,6 +746,26 @@ async def handle(reader, writer):
             return
         body = await reader.readexactly(length) if length > 0 else b""
         req = Request(method, url, headers, body, writer.get_extra_info("peername"))
+
+        if url.path == "/march-of-ages/ws" and "websocket" in headers.get("upgrade", "").lower():
+            key = headers.get("sec-websocket-key", "")
+            accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+            writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          "Sec-WebSocket-Accept: %s\r\n\r\n" % accept).encode("latin1"))
+            await writer.drain()
+            conn = Conn(reader, writer)
+            try:
+                table = int(req.query.get("table", ["0"])[0])
+            except ValueError:
+                table = 0
+            await serve_table(conn, table)
+            conn.close()
+            await conn.task
+            return
+        if url.path == "/march-of-ages/tables" and method == "GET":   # how many sit at each table
+            body = json.dumps([sum(1 for c in TABLES[n] if c) for n in sorted(TABLES)]).encode()
+            await respond(writer, "200 OK", body, "application/json")
+            return
 
         if url.path == "/ws" and "websocket" in headers.get("upgrade", "").lower():
             key = headers.get("sec-websocket-key", "")

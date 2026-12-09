@@ -78,8 +78,10 @@ minigames, below), and **March of Ages**, another game (below). Sumer Survival o
 The fourth button on the title opens **March of Ages**, a separate 2D lane-battle strategy game: lead an army from
 the Bronze Age to the near future against the computer, at four difficulty levels, with a sandbox to start in any
 age. It runs entirely in the browser (no account needed) at `/march-of-ages/`, which `server.py` serves straight
-from `../march-of-ages/public/`; its menu leads back to the title. On the web it is single player; its two-player
-mode needs its own small server on a local network (`../march-of-ages/README.md`).
+from `../march-of-ages/public/`; its menu leads back to the title. Two players can play it online at one of three
+tables of two seats: the first to sit down waits, and the game starts when someone joins. The game runs in the first
+player's browser; `server.py` only passes messages between the two seats (`/march-of-ages/ws?table=1` to `3`, the
+seats taken at `/march-of-ages/tables`) and keeps nothing: no accounts, no results.
 
 ### Sumer Royale (battle royale)
 

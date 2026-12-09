@@ -70,24 +70,24 @@ class Api:
 class Socket:
     """A WebSocket from a player's side, enough for these tests."""
 
-    def __init__(self, port, room, cookie):
+    def __init__(self, port, room, cookie, path=None):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
         key = base64.b64encode(os.urandom(16)).decode()
-        self.s.sendall(("GET /ws?room=%s HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nCookie: %s\r\n\r\n" % (room, key, cookie)).encode())
+        self.s.sendall(("GET %s HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nCookie: %s\r\n\r\n" % (path or "/ws?room=" + room, key, cookie)).encode())
         head = b""
         while b"\r\n\r\n" not in head:
             head += self.s.recv(1)
         self.buf = b""
 
-    def send(self, payload):
+    def send(self, payload, op=0x2):
         mask = os.urandom(4)
         n = len(payload)
-        head = struct.pack(">BB", 0x82, 0x80 | n) if n < 126 else struct.pack(">BBH", 0x82, 0x80 | 126, n)
+        head = struct.pack(">BB", 0x80 | op, 0x80 | n) if n < 126 else struct.pack(">BBH", 0x80 | op, 0x80 | 126, n)
         self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
 
     def recv(self, timeout=10):
-        self.s.settimeout(timeout)
+        end = time.time() + timeout
         while True:
             if len(self.buf) >= 2:
                 n, at = self.buf[1] & 0x7F, 2
@@ -100,7 +100,13 @@ class Socket:
                     self.buf = self.buf[at + n:]
                     if op == 0x8:
                         return None
+                    if op == 0x9:   # a ping: answered, as a browser does
+                        self.send(data, 0xA)
+                        continue
                     return data
+            if time.time() >= end:
+                return b""
+            self.s.settimeout(end - time.time())
             try:
                 chunk = self.s.recv(65536)
             except socket.timeout:
@@ -166,6 +172,40 @@ def main():
         st, body = Api(port).call("GET", "/march-of-ages/../server.py")
         st2, _ = Api(port).call("GET", "/march-of-ages/%2e%2e/%2e%2e/sumer/server.py")
         check(st == 404 and st2 == 404, "and nothing outside it (%d %d)" % (st, st2))
+        # its two-player games: three tables of two, the server only passing messages between the seats
+        table = lambda: Socket(port, "", "", "/march-of-ages/ws?table=2")
+        st, body = Api(port).call("GET", "/march-of-ages/tables")
+        check(st == 200 and json.loads(body) == [0, 0, 0], "March of Ages' three tables start empty (%d %r)" % (st, body))
+        a = table()
+        seat_a = json.loads(a.recv())
+        b = table()
+        seat_b = json.loads(b.recv())
+        check(seat_a.get("seat") == 0 and seat_b.get("seat") == 1 and a.recv() == b'{"joined":1}', "the first to sit runs the game and hears the second sit down")
+        c = table()
+        check(c.recv() == b'{"full":1}', "a third is told the table is full")
+        c.close()
+        st, body = Api(port).call("GET", "/march-of-ages/tables")
+        check(json.loads(body) == [0, 2, 0], "and the list of tables shows it (%r)" % body)
+        a.send(b'{"s":1}')
+        b.send(b'{"c":2}')
+        check(b.recv() == b'{"s":1}' and a.recv() == b'{"c":2}', "messages pass between the two seats")
+        b.close()
+        check(a.until(lambda m: m == b'{"left":1}', 5) == b'{"left":1}', "the host hears the other leave and keeps the table")
+        b = table()
+        check(json.loads(b.recv()).get("seat") == 1 and a.recv() == b'{"joined":1}', "someone new can take the free seat")
+        a.close()
+        check(b.until(lambda m: m == b'{"left":1}', 5) == b'{"left":1}' and b.recv(5) is None, "when the host leaves, the other is told and the table empties")
+        time.sleep(0.3)
+        st, body = Api(port).call("GET", "/march-of-ages/tables")
+        check(json.loads(body) == [0, 0, 0], "every table is free again (%r)" % body)
+        # the server pings each seat (every second with --test): one that answers keeps its table however long it
+        # waits, one that stops answering (a phone that lost its signal) is let go after three pings
+        a, silent = table(), Socket(port, "", "", "/march-of-ages/ws?table=3")
+        a.until(lambda m: False, 5)
+        st, body = Api(port).call("GET", "/march-of-ages/tables")
+        check(json.loads(body) == [0, 1, 0], "a player waiting at a table keeps it, a seat that stopped answering is let go (%r)" % body)
+        a.close()
+        silent.close()
         ann, bob = Api(port), Api(port)
         st, body = ann.create("Ann", "secret1")
         check(st == 200 and body.startswith(b"Ann\t0\t0\t0") and ann.cookie.startswith("sumer="), "Ann creates an account and is logged in (%d %r)" % (st, body))

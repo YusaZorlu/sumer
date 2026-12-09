@@ -14,21 +14,19 @@
   const INCOME = CHEAPEST / 15;  // gold per second in the first age
   const KILL_PAY = 0.6;          // kill reward as a multiple of the victim's cost
   const TOWER = { range: 260, dmg: 12 };
-  // the tower hits a little softer every age so repairs + tower fire don't make castles too hard to crack:
-  // 8% less in the Bronze Age, then 2% more each age (Iron 10%, Antiquity 12% ... Second World War 24%)
-  const towerDmg = age => TOWER.dmg * Math.pow(BOOST, age) * (1 - (0.08 + 0.02 * age));
+  const towerDmg = age => TOWER.dmg * Math.pow(BOOST, age);   // grows with each age, like the troops
   const START_GOLD = 300, BASE_HP = 1200, QUEUE_MAX = 5;   // enough for an opening push, or to skip most of the Bronze Age
   // Single player difficulty, for the computer (player 1). earn: all its gold (income and kill rewards) is multiplied
   // by this. commit: it puts at least this share of what it has earned since its last age-up into units, which march
   // out at once, instead of only matching your army and banking the rest. Players without a level (you, both
   // two-player sides) get NO_LEVEL.
   const LEVELS = [
-    { name: 'Easy', earn: 0.9, commit: 0.2, towerMax: 2 },
-    { name: 'Normal', earn: 1.1, commit: 0.25, towerMax: 3 },
-    { name: 'Hard', earn: 1.3, commit: 0.3, towerMax: 3 },
-    { name: 'Very hard', earn: 1.6, commit: 0.4, towerMax: 3 },
+    { name: 'Easy', earn: 0.9, commit: 0.2 },
+    { name: 'Normal', earn: 1.1, commit: 0.25 },
+    { name: 'Hard', earn: 1.3, commit: 0.3 },
+    { name: 'Very hard', earn: 1.6, commit: 0.4 },
   ];
-  const NO_LEVEL = { earn: 1, commit: 0, towerMax: 3 };
+  const NO_LEVEL = { earn: 1, commit: 0 };
   const level = P => LEVELS[P.lvl] || NO_LEVEL;
   const CAL_NEED = 600, CAL_DMG = 100; // calamity: gold worth of own units lost to charge it, total damage (both x BOOST per age)
 
@@ -372,11 +370,6 @@
   const CAL_RISE = 0.25;
   // Castle repair: REPAIR of max health for REPAIR_PRICE of the next age's full price (the last age uses its own price x BOOST).
   const REPAIR = 0.2, REPAIR_PRICE = 0.5;
-  // Tower upgrades: from the Iron Age on, up to TOWER_LEVELS levels of +TOWER_STEP damage each, kept through the ages.
-  // Level n costs n times the current age's base unit (the first unit of the civilization the player leads).
-  // Kept to three levels of +15%: five levels of +20% made computer-vs-computer games about 8 minutes longer.
-  const TOWER_LEVELS = 3, TOWER_STEP = 0.15;
-  const towerCost = (s, p) => { const P = s.players[p], n = P.tw || 0; return n >= TOWER_LEVELS || P.age < 1 ? Infinity : (n + 1) * UNITS[CIVS[P.civ].units[0]].cost; };
   const repairCost = (s, p) => { const a = s.players[p].age; return Math.round(REPAIR_PRICE * (AGES[a + 1] ? AGES[a + 1].cost : AGES[a].cost * BOOST)); };
   const calDamage = age => Math.round(CAL_DMG * Math.pow(BOOST, age));
   const NUKE_PRICE = 1.2;   // an atomic bomb needs 20% more losses to charge than a plague of the same age
@@ -429,11 +422,6 @@
       P.calT = s.t;
       if (cal.nuke) { const E = s.players[1 - p]; E.hp -= cal.nuke * E.max; P.nukeT = s.t; }   // ignores castle armor
       for (const u of s.units) if (u.p !== p && !UNITS[u.k].plane && !UNITS[u.k].structure) { u.sick = cal.dur; u.sk = P.age; u.sd = calDamage(P.age) / cal.dur; }
-    } else if (c.t === 'tower') {
-      const price = towerCost(s, p);
-      if (P.gold < price) return;
-      P.gold -= price;
-      P.tw = (P.tw || 0) + 1;
     } else if (c.t === 'repair') {
       const price = repairCost(s, p);
       if (P.hp >= P.max || P.gold < price) return;
@@ -519,7 +507,7 @@
         if (g < tg) { tg = g; target = o; }
       }
       if (target && tg <= TOWER.range && P.cd <= 0) {
-        hit(target.u, towerDmg(P.age) * (1 + TOWER_STEP * (P.tw || 0)) * (UNITS[target.u.k].zeal ? 1 + ZEAL_TOWER : 1), 'ranged');
+        hit(target.u, towerDmg(P.age) * (UNITS[target.u.k].zeal ? 1 + ZEAL_TOWER : 1), 'ranged');
         P.cd = 1;
         P.tx = target.x;
         P.ta = UNITS[target.u.k].plane ? (UNITS[target.u.k].hover ? 2 : 1) : 0;   // 2: a hovering unit, lower than the air lane
@@ -766,8 +754,6 @@
       }
     }
     if (P.hp < P.max * 0.45 && P.gold >= repairCost(s, p)) command(s, p, { t: 'repair' });
-    const besieged = theirs.some(u => Math.abs(u.x - BASE_X[p]) - BASE_W / 2 <= TOWER.range + 60);
-    if (besieged && (P.tw || 0) < level(P).towerMax && P.gold >= towerCost(s, p)) command(s, p, { t: 'tower' });
     if (next && P.gold >= ageCost(s, p)) {
       P.spent = 0;
       return command(s, p, { t: 'age', civ: next.civs[(Math.floor(s.t) + p) % next.civs.length] });
@@ -834,6 +820,6 @@
     for (let i = 1; i < (UNITS[k].batch || 1) && P.gold >= cost(k) && !(next && P.spent + cost(k) > share * (P.gold + P.spent)); i++) { command(s, p, { t: 'train', k }); P.spent += cost(k); }
   }
 
-  const api = { TOWER_LEVELS, TOWER_STEP, towerCost, nextAge, canHit, LEVELS, START_GOLD, W, BASE_X, BASE_W, DT, BOOST, MELEE, TOWER, towerDmg, COVER, CASTLE_ARMOR, LIGHT_TRAIN, AGE_TRAIN, CATCH_UP, ageCost, REPAIR, REPAIR_PRICE, CAL_RISE, repairCost, alarmRange, QUEUE_MAX, KILL_PAY, UNITS, CIVS, AGES, tt, calDamage, calNeed, newState, command, step, ai };
+  const api = { nextAge, canHit, LEVELS, START_GOLD, W, BASE_X, BASE_W, DT, BOOST, MELEE, TOWER, towerDmg, COVER, CASTLE_ARMOR, LIGHT_TRAIN, AGE_TRAIN, CATCH_UP, ageCost, REPAIR, REPAIR_PRICE, CAL_RISE, repairCost, alarmRange, QUEUE_MAX, KILL_PAY, UNITS, CIVS, AGES, tt, calDamage, calNeed, newState, command, step, ai };
   if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
