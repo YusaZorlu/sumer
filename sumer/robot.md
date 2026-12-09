@@ -6,8 +6,12 @@ build and test, how the code is organised, what to update with every change, and
 ## March of Ages (the other game in this repository)
 
 `../march-of-ages/` is a separate game (plain JavaScript, no build step) with its own tests (`node test.js` there)
-and README. `server.py` serves its `public/` folder at `/march-of-ages/` (and `tools/server-test.py` checks that), and
-the title's fourth button (`OpenMarchOfAges` in `src/web.c`) opens it. Nothing in `src/` depends on it.
+and README. `server.py` serves its `public/` folder at `/march-of-ages/`, and the title's fourth button
+(`OpenMarchOfAges` in `src/web.c`) opens it. Nothing in `src/` depends on it. `server.py` also relays its online
+two-player mode (`TABLES`, `serve_table`): three tables of two seats at `/march-of-ages/ws?table=N`, the seats taken
+at `/march-of-ages/tables`. The first seat's browser runs the game and sends it to the second, which sends its orders
+back; the server passes messages between the seats and keeps nothing. `tools/server-test.py` checks the static
+files and the tables.
 
 ## The project in one paragraph
 

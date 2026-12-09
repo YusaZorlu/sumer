@@ -40,12 +40,16 @@ function choice(label, sub, fn) {
   return b;
 }
 
-// Two players needs this game's own server (server.js); on a plain web host only single player is offered.
-// Served as a mode of Sumer (its game one folder up), the menu also leads back there.
-let lanOk = false, inSumer = false;
+// Two players: online at three tables where Sumer's server offers them, or on a local network with this game's
+// own server (server.js); on a plain web host only single player. Served as a mode of Sumer (its game one folder
+// up), the menu also leads back there.
+let lanOk = false, tablesOk = false, inSumer = false;
 const remenu = () => { if (panelKey === 'menu') { panelKey = null; menu(); } };
 if (location.protocol !== 'file:') {
-  fetch('lan').then(r => r.ok, () => false).then(ok => { lanOk = ok; if (ok) remenu(); });
+  fetch('tables').then(r => r.ok, () => false).then(ok => {
+    tablesOk = ok; if (ok) remenu();
+    else fetch('lan').then(r => r.ok, () => false).then(ok => { lanOk = ok; if (ok) remenu(); });
+  });
   fetch('../index.wasm', { method: 'HEAD' }).then(r => r.ok, () => false).then(ok => { inSumer = ok; if (ok) remenu(); });
 }
 function menu() {
@@ -54,7 +58,8 @@ function menu() {
     heading(p, 'From the Bronze Age onward', 'March of Ages', 'Raise an army, outlast your rival, and lead your people from one age into the next.');
     if (saved) p.append(choice('Continue', describeSave(saved), () => startSaved(saved)));
     p.append(choice('Single player', saved ? 'A new game against the computer' : 'Against the computer', pickLevel));
-    if (lanOk || location.protocol === 'file:') p.append(choice('Two players', 'Two devices on the same local network', startLan));
+    if (tablesOk) p.append(choice('Two players online', 'Three tables of two: sit down and play whoever joins you', pickTable));
+    else if (lanOk || location.protocol === 'file:') p.append(choice('Two players', 'Two devices on the same local network', startLan));
     if (inSumer) p.append(choice('Back to Sumer', 'Return to the Sumer title screen', () => { location.href = '../'; }));
     p.append(h('p', 'fine', 'Backdrops are paintings from The Metropolitan Museum of Art (Open Access) and painted public-domain photographs from NASA and the Library of Congress. Textures from ambientCG. Full list in CREDITS.md.'));
   });
@@ -75,7 +80,7 @@ function describeSave(d) {
   return `${G.AGES[P.age].name}, ${G.CIVS[P.civ].name} against the ${G.CIVS[F.civ].name}${levelName(d.s) && ' (' + levelName(d.s) + ')'} · ${m}:${sec} into the game · saved ${new Date(d.at).toLocaleString()}`;
 }
 function saveGame(quiet) {
-  if (lan || !running || state.over >= 0) return;
+  if (lan || net || !running || state.over >= 0) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({ at: Date.now(), cam: camX, s: state })); if (!quiet) toast('Game saved'); }
   catch (e) { if (!quiet) toast('Could not save: this browser is not allowing the game to store data'); }
 }
@@ -92,12 +97,12 @@ const notice = (key, kicker, title, text) => panel(key, p => { heading(p, kicker
 function begin() {
   running = true;
   $('hud').hidden = false;
-  set('foeName', lan ? 'Opponent' : 'Computer');
+  set('foeName', lan || net ? 'Opponent' : 'Computer');
   $('myHp').style.background = Art.TEAM[me]; $('foeHp').style.background = Art.TEAM[1 - me];
   camX = me ? G.W : 0;
   bannerAge = -1;
   firstSeen = state.players.map(Q => Q.firstTo);   // only announce bonuses earned from now on
-  $('saveBtn').hidden = lan;   // a two-player game lives on the server
+  $('saveBtn').hidden = lan || !!net;   // a two-player game lives on a server or in the host's browser
   panel(null);
 }
 
@@ -118,7 +123,7 @@ function pickLevel() {
   });
 }
 let sandbox = () => undefined;
-const levelName = s => !lan && G.LEVELS[s.players[1].lvl] ? G.LEVELS[s.players[1].lvl].name : '';   // none in saves from before difficulty levels
+const levelName = s => !lan && !net && G.LEVELS[s.players[1].lvl] ? G.LEVELS[s.players[1].lvl].name : '';   // none in saves from before difficulty levels
 function startSingle(lvl, opt) { if (!musicTimer) toggleMusic(); state = G.newState(lvl, opt); begin(); buildUnits(state.players[me].civ); }
 
 function startLan() {
@@ -138,9 +143,71 @@ function startLan() {
 }
 
 function act(c) {
-  if (lan) fetch('/cmd', { method: 'POST', body: JSON.stringify({ token, c }) });
-  else if (c.t === 'restart') state = G.newState(state.players[1].lvl, state.opt);   // same difficulty
+  if (net && net.seat === 1) net.ws.send(JSON.stringify({ c }));   // online guest: the host's browser runs the game
+  else if (lan) fetch('/cmd', { method: 'POST', body: JSON.stringify({ token, c }) });
+  else if (c.t === 'restart') { state = net ? G.newState() : G.newState(state.players[1].lvl, state.opt); share(); }   // same difficulty
   else G.command(state, me, c);
+}
+
+// ---------- two players online: three tables of two on Sumer's server ----------
+// The first at a table (seat 0) runs the game in their browser and sends it to the other ten times a second; the
+// other (seat 1) sends their orders. The server only passes the messages between the seats and keeps nothing.
+let net = null, sharedAt = 0;
+const round2 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v;   // a smaller message
+function share() {
+  if (!net || net.seat !== 0 || net.ws.readyState !== 1) return;
+  net.ws.send(JSON.stringify({ s: state, waiting }, round2));
+  sharedAt = performance.now();
+}
+function pickTable() {
+  panel('tables', p => {
+    heading(p, 'Two players online', 'Choose a table', 'Two players a table. Sit at an empty one and the game starts when someone joins you.');
+    const list = h('div');
+    p.append(list, choice('Back', 'Return to the main menu', menu));
+    const draw = seats => list.replaceChildren(...seats.map((n, i) => {
+      const b = choice(`Table ${i + 1}`, n === 0 ? 'Empty: sit down and wait for an opponent' : n === 1 ? 'One player waiting: join the game' : 'Full: a game is on', () => joinTable(i + 1));
+      b.disabled = n >= 2;
+      return b;
+    }));
+    const poll = () => fetch('tables').then(r => r.json()).then(seats => { if (panelKey === 'tables') { draw(seats); setTimeout(poll, 2000); } }, () => {});
+    poll();
+  });
+}
+function joinTable(n) {
+  if (!musicTimer) toggleMusic();
+  panel('connecting', p => heading(p, 'Two players online', 'Connecting…'));
+  const ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/[?#].*$/, '').replace(/[^/]*$/, '') + 'ws?table=' + n);
+  ws.binaryType = 'arraybuffer';
+  net = { ws, seat: -1, table: n };
+  ws.onmessage = ev => {
+    const m = JSON.parse(typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data));
+    if (m.full) { leaveTable(); notice('full', 'Two players online', `Table ${n} is full`, 'Two players are already playing there. Try another table.'); return; }
+    if ('seat' in m) {
+      net.seat = me = m.seat;
+      waiting = true;
+      if (m.seat === 0) { state = G.newState(); begin(); }   // the host waits for an opponent
+      else lan = true;                                     // the guest waits for the host's game
+      return;
+    }
+    if (m.joined && net.seat === 0) { waiting = false; acc = 0; last = performance.now(); share(); return; }   // an opponent sat down: on with the game
+    if (m.left) {
+      if (net.seat === 0) { waiting = true; share(); }   // the host keeps the game and waits for someone to take the seat
+      else { leaveTable(); notice('left', 'Two players online', 'The other player left', 'The game was running in their browser, so it has ended.'); }
+      return;
+    }
+    if (m.s && net.seat === 1) { state = m.s; waiting = m.waiting; acc = 0; if (!running) begin(); }   // the host's game
+    if (m.c && net.seat === 0 && typeof m.c === 'object') {                                            // the guest's order
+      if (m.c.t === 'restart') { if (state.over >= 0) act({ t: 'restart' }); }
+      else G.command(state, 1, m.c);
+    }
+  };
+  ws.onclose = () => { if (net && net.ws === ws) { net = null; notice('lost', 'Two players online', 'The connection was lost', 'The table could not be reached. Try again from the main menu.'); } };
+}
+function leaveTable() {
+  if (!net) return;
+  const ws = net.ws;
+  net = null;
+  ws.close();
 }
 
 // ---------- placeholder music ----------
@@ -298,10 +365,6 @@ function ageUp() {
 $('ageBtn').onclick = ageUp;
 $('calBtn').onclick = () => act({ t: 'calamity' });
 $('repBtn').onclick = () => act({ t: 'repair' });
-$('towBtn').onclick = () => act({ t: 'tower' });
-hoverTip($('towBtn'), () => { const P = state.players[me], n = P.tw || 0; return `<b>Strengthen the tower</b><i>Each level adds ${Math.round(G.TOWER_STEP * 100)}% to the castle tower's damage, for the rest of the game.</i><table>
-  <tr><td>Level</td><td>${n} of ${G.TOWER_LEVELS}: +${Math.round(G.TOWER_STEP * 100 * n)}% damage now</td></tr>
-  <tr><td>Cost</td><td>${n >= G.TOWER_LEVELS ? 'Fully upgraded' : P.age < 1 ? 'From the Iron Age on' : `${G.towerCost(state, me)} gold: ${n + 1} × this age's ${G.UNITS[G.CIVS[P.civ].units[0]].name}`}</td></tr></table>`; });
 hoverTip($('repBtn'), () => `<b>Repair the castle</b><i>Masons and timber at a steep price.</i><table>
   <tr><td>Restores</td><td>${Math.round(G.REPAIR * 100)}% of the castle's health</td></tr>
   <tr><td>Cost</td><td>${G.repairCost(state, me)} gold: ${Math.round(G.REPAIR_PRICE * 100)}% of ${G.nextAge(state, state.players[me]) ? "the next age's full price" : 'what another age would cost'}</td></tr></table>`);
@@ -335,10 +398,6 @@ function updateHud() {
   const rep = G.repairCost(state, me);
   bigButton('repBtn', 'Repair · R', `+${Math.round(G.REPAIR * 100)}% castle`, `<i class="coin"></i>${rep} gold`, Math.min(1, P.gold / rep));
   $('repBtn').disabled = P.gold < rep || P.hp >= P.max;
-  const tw = P.tw || 0, twc = G.towerCost(state, me);
-  $('towBtn').hidden = P.age < 1;   // from the Iron Age on, so an opening rush still has a chance
-  bigButton('towBtn', `Tower ${tw}/${G.TOWER_LEVELS} · T`, tw >= G.TOWER_LEVELS ? 'Full strength' : `+${Math.round(G.TOWER_STEP * 100)}% damage`, tw >= G.TOWER_LEVELS ? `+${Math.round(G.TOWER_STEP * 100 * tw)}% damage` : `<i class="coin"></i>${twc} gold`, tw >= G.TOWER_LEVELS ? 1 : Math.min(1, P.gold / twc));
-  $('towBtn').disabled = P.gold < twc;
   $('ageBtn').hidden = !next;
   if (next) {
     const price = G.ageCost(state, me), off = price < next.cost;
@@ -350,7 +409,7 @@ function updateHud() {
   state.players.forEach((Q, i) => {
     if (Q.firstTo === firstSeen[i]) return;
     firstSeen[i] = Q.firstTo;
-    toast(i === me ? `First to ${ageRef(Q.firstTo)}: two free ${baseName(Q.civ)} join your army` : `${lan ? 'Your opponent' : 'The computer'} reached ${ageRef(Q.firstTo)} first: two free ${baseName(Q.civ)} for them`, 3500);
+    toast(i === me ? `First to ${ageRef(Q.firstTo)}: two free ${baseName(Q.civ)} join your army` : `${lan || net ? 'Your opponent' : 'The computer'} reached ${ageRef(Q.firstTo)} first: two free ${baseName(Q.civ)} for them`, 3500);
   });
 
   // title card the first time either side reaches a new age (the backdrop changes with it)
@@ -374,7 +433,6 @@ addEventListener('keydown', e => {
   if (e.key >= '1' && e.key <= '9' && k) act({ t: 'train', k });
   if (e.key === 'q') act({ t: 'calamity' });
   if (e.key === 'r') act({ t: 'repair' });
-  if (e.key === 't') act({ t: 'tower' });
   if (e.key === 's') saveGame();
 });
 addEventListener('keyup', e => keys.delete(e.key));
@@ -452,10 +510,11 @@ const BACKGROUND_STEPS = 6000, RETURN_STEPS = 1500;
 let savedAway = 0;
 function catchUp(most = BACKGROUND_STEPS) {
   const now = performance.now();
-  if (running && !lan && state.over < 0) {
+  if (running && !lan && !waiting && state.over < 0) {
     let n = 0;
-    for (acc += (now - last) * state.speed; acc >= G.DT * 1000 && n < most; acc -= G.DT * 1000, n++) { G.ai(state, 1); G.step(state); }
+    for (acc += (now - last) * state.speed; acc >= G.DT * 1000 && n < most; acc -= G.DT * 1000, n++) { if (!net) G.ai(state, 1); G.step(state); }
     if (n >= most) acc = 0;
+    share();
     if (document.hidden && now - savedAway > 30000) { savedAway = now; saveGame(true); }   // in case the browser closes the tab
   }
   last = now;
@@ -470,15 +529,16 @@ function tick(now) {
   const pan = (keys.has('ArrowRight') || keys.has('d') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('a') ? 1 : 0);
   camX += pan * dt * 0.9;
   if (running) {
-    if (!(lan && waiting)) {
-      // In LAN mode this only smooths motion between server snapshots. At most MAX_STEPS per frame: on a machine
-      // that can't keep up at 2x/3x the game runs slower instead of piling up catch-up work until the page freezes.
+    if (!waiting) {
+      // In LAN mode (and for an online guest) this only smooths motion between snapshots. At most MAX_STEPS per frame:
+      // on a machine that can't keep up at 2x/3x the game runs slower instead of piling up work until the page freezes.
       let n = 0;
       for (acc += dt * state.speed; acc >= G.DT * 1000 && n < MAX_STEPS; acc -= G.DT * 1000, n++) {
-        if (!lan) G.ai(state, 1);
+        if (!lan && !net) G.ai(state, 1);
         G.step(state);
       }
       if (n >= MAX_STEPS) acc = 0;
+      if (net && now - sharedAt > 100) share();   // the online host sends the game ten times a second
     }
     updateHud();
     if (state.over >= 0) {
@@ -487,6 +547,8 @@ function tick(now) {
         heading(p, 'The match is over', won ? 'Victory' : 'Defeat', won ? 'The enemy stronghold has fallen.' : 'Your stronghold has fallen.');
         p.append(choice('Play again', 'Start over from the Bronze Age' + (levelName(state) && ' on ' + levelName(state)), () => act({ t: 'restart' })), choice('Main menu', 'Choose another mode', () => location.reload()));
       });
+    } else if (net && waiting) {
+      panel('wait', p => { heading(p, 'Two players online', `Waiting at table ${net.table}`, 'The game starts when someone joins you at this table.'); p.append(choice('Leave the table', 'Back to the main menu', () => { leaveTable(); location.reload(); })); });
     } else if (lan && waiting) {
       panel('wait', p => { heading(p, 'Two players', 'Waiting for player two', 'On the other device, open:'); p.append(h('p', 'mono', addrs.join('\n') || location.origin)); });
     } else if (panelKey === 'end' || panelKey === 'wait') panel(null);
