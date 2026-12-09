@@ -499,14 +499,14 @@ assert(s.units.some(u => u.k === 'M_gun'), 'still on lease at 59 s');
 const g1 = s.players[1].gold;
 for (let i = 0; i < 2 * 30; i++) G.step(s);
 assert(!s.units.some(u => u.k === 'M_gun') && s.players[1].gold - g1 < 100, 'lease over: gone, no kill reward');
-// Self-replicating robot: 15 s out of combat, 3 s building, copies cost nothing to lose and earn nothing; at most 24
+// Self-replicating robot: 12 s out of combat, 3 s building, copies cost nothing to lose and earn nothing; at most 24
 s = nf('cap11', 'soc11');
 put(s, 0, 'M_rep', 300);
-for (let i = 0; i < 17.5 * 30; i++) G.step(s);
-assert(s.units.filter(u => u.k === 'M_rep').length === 1, 'still building at 17.5 s');
+for (let i = 0; i < 14.5 * 30; i++) G.step(s);
+assert(s.units.filter(u => u.k === 'M_rep').length === 1, 'still building at 14.5 s');
 for (let i = 0; i < 1 * 30; i++) G.step(s);
 const reps = s.units.filter(u => u.k === 'M_rep');
-assert(reps.length === 2 && reps.filter(u => u.copy).length === 1, 'one copy after 18 s');
+assert(reps.length === 2 && reps.filter(u => u.copy).length === 1, 'one copy after 15 s');
 const cal0b = s.players[0].cal, gold1 = s.players[1].gold;
 reps.find(u => u.copy).hp = 0; G.step(s);
 assert(s.players[0].cal === cal0b && s.players[1].gold - gold1 < 100, 'a destroyed copy: no reward, no calamity charge');
@@ -516,7 +516,7 @@ G.step(s);
 assert(s.units.filter(u => u.k === 'M_rep').length === 24, 'no more than 24');
 // ...and a hit or an enemy in reach stops the building
 s = nf('cap11', 'soc11');
-const rb = put(s, 0, 'M_rep', 700, { calm: 14 });
+const rb = put(s, 0, 'M_rep', 700, { calm: 11 });
 put(s, 1, 'P_guard', 700 + 110 + 30, { hp: 1e6, cd: 99 });
 for (let i = 0; i < 2 * 30; i++) G.step(s);
 assert(rb.calm === 0 && s.units.filter(u => u.k === 'M_rep').length === 1, 'no building with an enemy in reach');

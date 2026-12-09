@@ -80,7 +80,7 @@ function saveGame(quiet) {
   catch (e) { if (!quiet) toast('Could not save: this browser is not allowing the game to store data'); }
 }
 // autosave whenever the page is hidden (tab switched, window minimized, phone locked) or closed
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(true); else catchUp(RETURN_STEPS); });
 addEventListener('pagehide', () => saveGame(true));
 function startSaved(d) { if (!musicTimer) toggleMusic(); state = d.s; begin(); camX = d.cam || 0; }
 function toast(text, ms = 1800) { const t = h('div', 'sheet toast', text); document.body.append(t); setTimeout(() => t.remove(), ms); }
@@ -442,7 +442,28 @@ function frame(now) {
     if (ctx.reset) ctx.reset();
   }
 }
+// ---------- the game goes on in a background tab ----------
+// Browsers stop drawing frames while the tab is hidden. A timer, which they still run (about once a second, once
+// a minute after a while), advances the game by the time that has passed, and so does coming back to the tab.
+// Single player only: a two-player game is played on the server anyway.
+// The most one catch-up runs: in the background (unseen) over three minutes of play at 1x; on coming back, where it
+// holds the page, under a minute, about half a second even in a big battle.
+const BACKGROUND_STEPS = 6000, RETURN_STEPS = 1500;
+let savedAway = 0;
+function catchUp(most = BACKGROUND_STEPS) {
+  const now = performance.now();
+  if (running && !lan && state.over < 0) {
+    let n = 0;
+    for (acc += (now - last) * state.speed; acc >= G.DT * 1000 && n < most; acc -= G.DT * 1000, n++) { G.ai(state, 1); G.step(state); }
+    if (n >= most) acc = 0;
+    if (document.hidden && now - savedAway > 30000) { savedAway = now; saveGame(true); }   // in case the browser closes the tab
+  }
+  last = now;
+}
+setInterval(() => { if (document.hidden) catchUp(); }, 1000);
+
 function tick(now) {
+  if (document.hidden) return;   // the timer above plays on while the tab is hidden
   const dt = Math.min(now - last, 250);
   last = now;
   if (running && !document.hidden) adapt(dt);
