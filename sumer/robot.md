@@ -3,6 +3,12 @@
 Read this first. `README.md` describes the game for players; this file is about *working on* it: how to
 build and test, how the code is organised, what to update with every change, and the traps already hit.
 
+## March of Ages (the other game in this repository)
+
+`../march-of-ages/` is a separate game (plain JavaScript, no build step) with its own tests (`node test.js` there)
+and README. `server.py` serves its `public/` folder at `/march-of-ages/` (and `tools/server-test.py` checks that), and
+the title's fourth button (`OpenMarchOfAges` in `src/web.c`) opens it. Nothing in `src/` depends on it.
+
 ## The project in one paragraph
 
 An open-world prototype of Ur, about 2100 BC: C99 and raylib 5.5, everything built from primitive shapes and

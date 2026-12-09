@@ -1386,6 +1386,7 @@ void AccountForm(int form, Rectangle a, Rectangle b, Rectangle c);
 int AccountPasswordCheck(bool change);
 int AccountSendPassword(const char *path);
 void OpenPrivacy(void);
+void OpenMarchOfAges(void);
 bool AccountEnter(void);
 void AccountFieldName(char *out, int size);
 int AccountFieldCheck(bool create);

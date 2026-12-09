@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="March of Ages">
+<meta name="theme-color" content="#17120d">
+<title>March of Ages</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Battlefield"></canvas>
+
+<div id="hud" hidden>
+  <section id="mine" class="sheet side">
+    <p class="who"><b id="myName">You</b><span id="myCiv"></span></p>
+    <div class="hp"><i id="myHp"></i></div>
+    <p class="num" id="myHpNum"></p>
+  </section>
+
+  <section id="mid" class="sheet">
+    <h2 id="age"></h2>
+    <p id="purse"><i class="coin"></i><b id="gold"></b><span id="income"></span></p>
+    <div id="tools">
+      <span class="seg" id="speed" role="group" aria-label="Game speed"><button data-v="1">1×</button><button data-v="2">2×</button><button data-v="3">3×</button></span>
+      <button id="saveBtn" title="Save this game (S)">Save</button><button id="musicBtn" aria-pressed="false">Music</button><button id="fsBtn" aria-pressed="false" hidden>Full screen</button>
+    </div>
+  </section>
+
+  <section id="foe" class="sheet side">
+    <p class="who"><b id="foeName"></b><span id="foeCiv"></span></p>
+    <div class="hp"><i id="foeHp"></i></div>
+    <p class="num" id="foeHpNum"></p>
+  </section>
+
+  <footer id="bar">
+    <div id="units"></div>
+    <div id="queue" aria-label="Training queue"></div>
+    <button id="calBtn" class="sheet big"></button>
+    <button id="repBtn" class="sheet big narrow"></button>
+    <button id="towBtn" class="sheet big narrow"></button>
+    <button id="ageBtn" class="sheet big"></button>
+  </footer>
+</div>
+
+<div id="banner" aria-live="polite"><p>A new age</p><h1></h1><small></small></div>
+<div id="tip" class="sheet" role="tooltip" hidden></div>
+<div id="rotate"><div class="sheet"><b>Turn your phone sideways</b><span>March of Ages is played in landscape.</span></div></div>
+<div id="overlay"><div id="panel" class="sheet"></div></div>
+
+<script src="game.js"></script>
+<script src="art.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
