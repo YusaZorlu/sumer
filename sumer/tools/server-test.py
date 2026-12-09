@@ -21,7 +21,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S_HELLO, S_FULL, S_NOHOST, S_TAKEN, S_BUSY, S_LOGIN, S_DATA = 1, 4, 5, 6, 8, 9, 16
 M_HELLO, M_WELCOME, M_RECORD, M_KICK = 1, 2, 9, 10
-NET_VERSION = 15
+NET_VERSION = 19
 fails = 0
 
 
@@ -153,6 +153,19 @@ def main():
                 break
             except OSError:
                 time.sleep(0.1)
+        # March of Ages, the repository's other game, is served from its own folder at /march-of-ages/
+        st, body = Api(port).call("GET", "/march-of-ages/")
+        check(st == 200 and b"March of Ages" in body, "March of Ages' page is served at /march-of-ages/ (%d)" % st)
+        st, body = Api(port).call("GET", "/march-of-ages/assets/bg11.jpg")
+        check(st == 200 and body[:2] == b"\xff\xd8", "with its pictures (%d)" % st)
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("GET", "/march-of-ages")
+        r = c.getresponse()
+        check(r.status == 301 and r.getheader("Location") == "/march-of-ages/", "/march-of-ages leads to its folder (%d)" % r.status)
+        c.close()
+        st, body = Api(port).call("GET", "/march-of-ages/../server.py")
+        st2, _ = Api(port).call("GET", "/march-of-ages/%2e%2e/%2e%2e/sumer/server.py")
+        check(st == 404 and st2 == 404, "and nothing outside it (%d %d)" % (st, st2))
         ann, bob = Api(port), Api(port)
         st, body = ann.create("Ann", "secret1")
         check(st == 200 and body.startswith(b"Ann\t0\t0\t0") and ann.cookie.startswith("sumer="), "Ann creates an account and is logged in (%d %r)" % (st, body))

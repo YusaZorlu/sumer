@@ -296,7 +296,7 @@ void LobbyFrame(void)
             }
             y += 44;
         } else if (page == PAGE_MODES) {
-            // The ways to play. The third place is kept for one to come.
+            // The ways to play, and March of Ages: the repository's other game, served at /march-of-ages/.
             if (Choice(row, "Sumer Survival", menu)) {
                 SetRoyale(false);
                 SetParty(false);
@@ -312,6 +312,10 @@ void LobbyFrame(void)
             if (Choice((Rectangle){ x, y, 250, 44 }, "Sumer Party", menu)) page = PAGE_PARTY;
             Label("Four minigames in a row for up to twelve:", x + 270, y + 4, 16, dim);
             Label("points in each, the best three win.", x + 270, y + 24, 16, dim);
+            y += 58;
+            if (Choice((Rectangle){ x, y, 250, 44 }, "March of Ages", menu)) OpenMarchOfAges();
+            Label("Another game: lead an army through the ages,", x + 270, y + 4, 16, dim);
+            Label("from the Bronze Age to the near future.", x + 270, y + 24, 16, dim);
             y += 70;
         } else if (page == PAGE_SURVIVAL) {
             AccountRooms();

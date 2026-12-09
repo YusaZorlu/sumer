@@ -54,7 +54,7 @@ only shown, never spent, and the same level counts for every way to play:
 ## Ways to play
 
 After logging in: **Sumer Survival**, **Sumer Royale** (the battle royale, below) and **Sumer Party** (five
-minigames, below). Sumer Survival offers:
+minigames, below), and **March of Ages**, another game (below). Sumer Survival offers:
 
 - **Singleplayer**: your own world, in three save slots. They are kept in the browser and with your
   account, so another browser logged in to it plays on from the same saves.
@@ -72,6 +72,14 @@ minigames, below). Sumer Survival offers:
   Your things come with you from server to server of the same kind (the survival servers share one set,
   the PvP servers another), handed in every few seconds and as you leave; the world itself stays with its
   server. One account plays on one server at a time.
+
+### March of Ages
+
+The fourth button on the title opens **March of Ages**, a separate 2D lane-battle strategy game: lead an army from
+the Bronze Age to the near future against the computer, at four difficulty levels, with a sandbox to start in any
+age. It runs entirely in the browser (no account needed) at `/march-of-ages/`, which `server.py` serves straight
+from `../march-of-ages/public/`; its menu leads back to the title. On the web it is single player; its two-player
+mode needs its own small server on a local network (`../march-of-ages/README.md`).
 
 ### Sumer Royale (battle royale)
 

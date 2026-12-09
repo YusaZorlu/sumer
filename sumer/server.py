@@ -60,10 +60,14 @@ TYPES = {
     ".png": "image/png",
     ".ico": "image/x-icon",
     ".css": "text/css",
+    ".jpg": "image/jpeg",
+    ".woff2": "font/woff2",
 }
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
+# March of Ages, the repository's other game (../march-of-ages), is served at /march-of-ages/ straight from its folder.
+MOA_DIR = os.path.normpath(os.path.join(HERE, "..", "march-of-ages", "public"))
 ARGS = None
 
 
@@ -517,8 +521,10 @@ def session_cookie(req, token, days):
     return "sumer=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict%s" % (token, days * 86400, secure)
 
 
-async def respond(writer, status, body=b"", kind="text/plain; charset=utf-8", head_only=False, cookie=None):
+async def respond(writer, status, body=b"", kind="text/plain; charset=utf-8", head_only=False, cookie=None, location=None):
     extra = "Set-Cookie: %s\r\n" % cookie if cookie else ""
+    if location:
+        extra += "Location: %s\r\n" % location
     writer.write(("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-cache\r\n%s"
                   "Connection: close\r\n\r\n" % (status, kind, len(body), extra)).encode("latin1"))
     if not head_only:
@@ -726,10 +732,16 @@ async def handle(reader, writer):
             await respond(writer, "405 Method Not Allowed", b"method not allowed")
             return
         path = urllib.parse.unquote(url.path)
+        root = WEB_DIR
+        if path == "/march-of-ages":   # its pages use relative addresses: they need the folder's slash
+            await respond(writer, "301 Moved Permanently", b"", location="/march-of-ages/", head_only=method == "HEAD")
+            return
+        if path.startswith("/march-of-ages/"):
+            root, path = MOA_DIR, path[len("/march-of-ages"):]
         if path.endswith("/"):
             path += "index.html"
-        file = os.path.normpath(os.path.join(WEB_DIR, path.lstrip("/")))
-        if not file.startswith(WEB_DIR + os.sep) or not os.path.isfile(file):
+        file = os.path.normpath(os.path.join(root, path.lstrip("/")))
+        if not file.startswith(root + os.sep) or not os.path.isfile(file):
             await respond(writer, "404 Not Found", b"not found", head_only=method == "HEAD")
             return
         with open(file, "rb") as f:

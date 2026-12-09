@@ -548,6 +548,14 @@ int AccountSendPassword(const char *path)
 #endif
 }
 
+// March of Ages (served at /march-of-ages/ by server.py), in place of the game; its menu leads back.
+void OpenMarchOfAges(void)
+{
+#if defined(__EMSCRIPTEN__)
+    EM_ASM({ window.location.href = 'march-of-ages/'; });
+#endif
+}
+
 // The privacy page (web/privacy.html), in place of the game; its link leads back.
 void OpenPrivacy(void)
 {
