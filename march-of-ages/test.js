@@ -562,7 +562,7 @@ put(s, 0, 'Z_seraph', 1000);
 const sv = put(s, 1, 'M_con', 1000 + 30 + 24 + 11 - 5, { hp: 1e6, cd: 99 });
 const g2 = s.players[1].gold, c2 = s.players[0].cal;
 G.step(s); G.step(s);
-assert(Math.abs(1e6 - sv.hp - 2400 * 0.85) < 0.5 && !s.units.some(u => u.k === 'Z_seraph') && s.players[0].cal === c2 && s.players[1].gold - g2 < 100, 'kamikaze');
+assert(Math.abs(1e6 - sv.hp - G.UNITS.Z_seraph.dmg * 0.85) < 0.5 && !s.units.some(u => u.k === 'Z_seraph') && s.players[0].cal === c2 && s.players[1].gold - g2 < 100, 'kamikaze');
 // Cyberpsycho: the more hurt, the harder it hits
 for (const [frac, want] of [[1, 700], [0.5, 1050], [0.01, 700 * 1.99]]) {
   s = nf('cult11', 'cap11');

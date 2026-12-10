@@ -276,7 +276,7 @@ const Art = (() => {
   // o: walk (stride phase), move (0..1), k (strike, 1 -> 0), wind (0..1 wind-up), draw (0..1 bow drawn),
   //    seat (riding), role (crew weapon override)
   function human(st, team, o) {
-    const T = TEAM[team], skin = st.skin, mv = o.move, weapon = o.role || st.weapon;
+    const T = TEAM[team], skin = st.skin, fl = o.float, mv = fl ? 0 : o.move, weapon = o.role || st.weapon;   // fl: levitating, no steps
     const bob = o.seat ? 0 : -Math.abs(Math.sin(o.walk)) * 0.9 * mv, lean = o.k * 2 - o.wind * 0.8;
     const hx = 0, hy = -25 + bob, sx = 1 + lean, sy = -42 + bob;
     const legC = st.legs === 'bare' ? skin : st.trousers || shade(st.cloth, 0.8);
@@ -298,7 +298,11 @@ const Art = (() => {
       if (o.seat && !near) continue;
       let fx, fy, kx, ky;
       if (o.seat) { kx = hx + 6.5; ky = hy + 8; fx = hx + 4.5; fy = hy + 18.5; }
-      else {
+      else if (fl) {   // levitating: the legs hang loose, toes down, and trail a little as it glides
+        fx = hx + (near ? 1.8 : -1.2) - 2.5 * o.move + Math.sin(performance.now() / 650 + near * 1.7) * 0.7;
+        fy = -2;
+        [kx, ky] = ik(hx, hy, fx, fy, 12.2, 12.2, -1);
+      } else {
         const ph = o.walk + (near ? 0 : Math.PI);
         fx = hx + Math.sin(ph) * 7.5 * mv + (near ? 2.6 : -2.6) * (1 - mv);
         fy = -Math.max(0, Math.cos(ph)) * 3.4 * mv;
@@ -307,7 +311,7 @@ const Art = (() => {
       const f = near ? 1 : 0.78;
       ln([hx, hy, kx, ky, fx, fy], 4.3, shade(legC, f));
       if (st.legs === 'boots') ln([(kx + fx) / 2, (ky + fy) / 2, fx, fy], 4.3, shade('#6a4426', f), 0);
-      ln([fx - 0.4, fy, fx + 3.2, fy + 0.2], 2.5, st.legs === 'bare' ? shade(skin, f * 0.85) : shade('#4a3120', f), 1.2);
+      ln(fl ? [fx - 0.8, fy - 1, fx + 1.2, fy + 2.4] : [fx - 0.4, fy, fx + 3.2, fy + 0.2], 2.5, st.legs === 'bare' ? shade(skin, f * 0.85) : shade('#4a3120', f), 1.2);
     }
 
     // weapon arm (far side, shows behind the body)
@@ -332,7 +336,7 @@ const Art = (() => {
     else arm(sx - 2 - Math.sin(o.walk) * 4 * mv, sy + 15, 1);
 
     // kilt / tunic skirt, then torso
-    const sw = Math.sin(o.walk) * 1.3 * mv, skirt = st.robe ? 21 : 9.5, flare = st.robe ? 8.8 : 7.2;   // a robe falls almost to the feet
+    const sw = fl ? -1.8 * o.move + Math.sin(performance.now() / 520) * 0.5 : Math.sin(o.walk) * 1.3 * mv, skirt = st.robe ? 21 : 9.5, flare = st.robe ? 8.8 : 7.2;   // a robe falls almost to the feet
     pg([hx - 5.2, hy - 3.5, hx + 5.2, hy - 3.5, hx + flare + sw, hy + skirt, hx - flare + sw, hy + skirt], st.cloth);
     ln([hx - flare + 0.4 + sw, hy + skirt - 1.5, hx + flare - 0.4 + sw, hy + skirt - 1.5], 0.9, shade(st.cloth, 0.7), 0);
     c.beginPath(); c.moveTo(sx - 5.6, sy + 0.6); c.quadraticCurveTo(sx, sy - 2.6, sx + 5.6, sy + 0.6); c.lineTo(hx + 5, hy - 3); c.lineTo(hx - 5, hy - 3); c.closePath();
@@ -453,7 +457,7 @@ const Art = (() => {
 
   const DRAW = {
     inf(st, team, look, o) {
-      human(st, team, Object.assign({ standard: look.standard, aaKit: look.aaKit, antenna: look.antenna }, o));
+      human(st, team, Object.assign({ standard: look.standard, aaKit: look.aaKit, antenna: look.antenna, float: look.ascended }, o));
       if (look.withDrone) { c.save(); c.translate(17, -16); c.scale(0.8, 0.8); DRAW.drone(st, team, look, o); c.restore(); }   // the squad's picture shows his drone too
     },
 
@@ -960,7 +964,9 @@ const Art = (() => {
     c = canvas.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
     c.setTransform(z, 0, 0, z, canvas.width * fx, canvas.height * fy);
-    el(0, 0, G.UNITS[k].w / 2 + 4, 3, 'rgba(40,25,10,.22)', 0);
+    const hov = G.UNITS[k].hover;
+    el(0, 0, G.UNITS[k].w / 2 + (hov ? 1 : 4), hov ? 2 : 3, hov ? 'rgba(40,25,10,.14)' : 'rgba(40,25,10,.22)', 0);
+    if (hov) { c.translate(0, -4); c.scale(0.86, 0.86); }   // a levitating unit floats above its shadow (and its halo fits)
     unit(k, team, civ, STILL);
   }
 
@@ -1656,7 +1662,7 @@ const Art = (() => {
     const layer = u => G.UNITS[u.k].structure ? -1 : G.UNITS[u.k].plane ? 9 : u.id % 3;   // trenches under troops, planes on top
     for (const u of [...state.units].sort((a, b) => layer(a) - layer(b))) {   // back row first
       const d = G.UNITS[u.k], kind = d.look.kind, o = pose(u, d);
-      const y = d.hover ? GY + HOVER + Math.sin(now * 2.2 + u.id) * 2.5 : d.plane ? GY + ALT + Math.sin(now * 1.8 + u.id) * 3 : d.structure ? GY + 6 : GY + 4 + u.id % 3 * 4;
+      const y = d.hover ? GY + HOVER + Math.sin(now * 1.4 + u.id) * 3 : d.plane ? GY + ALT + Math.sin(now * 1.8 + u.id) * 3 : d.structure ? GY + 6 : GY + 4 + u.id % 3 * 4;
       alive.add(u.id);
       if (d.plane) el(u.x, GY + 8, 16, 2.2, 'rgba(25,12,0,.18)', 0);   // shadow on the ground
       c.save(); c.translate(u.x, y);
