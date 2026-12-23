@@ -206,6 +206,17 @@ def main():
         check(json.loads(body) == [0, 1, 0], "a player waiting at a table keeps it, a seat that stopped answering is let go (%r)" % body)
         a.close()
         silent.close()
+        # a message without an end, in parts, is cut off: a table asks for no account, so anyone could fill the memory
+        a = table()
+        a.recv()
+        try:
+            for part in range(40):
+                a.s.sendall(struct.pack(">BBQ", 0x02 if part == 0 else 0x00, 0x80 | 127, 1 << 16) + bytes(4) + bytes(1 << 16))
+            cut = a.recv(3) is None
+        except OSError:
+            cut = True
+        check(cut, "a message that never ends is cut off at a megabyte")
+        a.close()
         ann, bob = Api(port), Api(port)
         st, body = ann.create("Ann", "secret1")
         check(st == 200 and body.startswith(b"Ann\t0\t0\t0") and ann.cookie.startswith("sumer="), "Ann creates an account and is logged in (%d %r)" % (st, body))
@@ -333,8 +344,34 @@ def main():
         st, _ = Api(port).login("Ann", "secret2")
         st2, body = Api(port).create("Ann", "secret3")
         check(st == 401 and st2 == 200 and body.startswith(b"Ann\t0\t0\t0"), "it can no longer log in, and a new account may take the name, from level 1")
-    finally:
+
+        # a player whose phone lost its signal: the connection stays open but nothing comes. The same account
+        # coming back takes its place, while one that still answers keeps it.
+        lost = Socket(port, "s1", bob.cookie)
+        check(lost.recv(5)[:1] == bytes([S_HELLO]), "Bob is in")
+        lost.until(lambda m: False, 5)
+        b = Socket(port, "s1", bob.cookie)
+        check(b.until(lambda m: m[0] in (S_HELLO, S_TAKEN), 5)[:1] == bytes([S_TAKEN]), "a second Bob is refused while the first answers")
+        b.close()
+        time.sleep(6)
+        b = Socket(port, "s1", bob.cookie)
+        check(b.until(lambda m: m[0] in (S_HELLO, S_TAKEN), 5)[:1] == bytes([S_HELLO]), "once the first has gone silent, Bob is let back in")
+
+        # stopped (systemctl restart) with a player in a room and another at a table: at once, the world saved
+        a = table()
+        a.recv()
+        t0 = time.time()
         proc.terminate()
+        try:
+            proc.wait(15)
+            took = time.time() - t0
+        except subprocess.TimeoutExpired:
+            took = 99
+        kept = os.path.exists(os.path.join(data, "rooms", "s1", "sumer-mp.sav"))
+        check(took < 5 and kept, "the server stops with players connected (%.1f s), the world saved (%s)" % (took, kept))
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
         try:
             out, _ = proc.communicate(timeout=20)
         except subprocess.TimeoutExpired:

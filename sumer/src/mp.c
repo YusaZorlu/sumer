@@ -1195,7 +1195,7 @@ static void HostState(int slot, Reader *r)
     p->draw = draw;
     p->health = health;
     p->swingT = swing;
-    p->flags = flags;
+    p->flags = ReportedFlags(p, flags);
     p->equip = equip;
     p->weapon = weapon;
     p->bow = bow;

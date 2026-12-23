@@ -330,6 +330,7 @@ typedef struct {
     Vector3 pos, shown, vel;   // vel: how fast they were last seen moving, to carry them on between updates
     float facing, shownFacing, stride, draw, health, swingT, wanted, aggro, heard;
     int flags, equip, weapon, bow, armor, net;
+    bool backIn;   // the host put them back into a new round and has not yet heard them say so (ReportedFlags)
     unsigned short style;   // how they chose to look (PackStyle, and STYLE_WOMAN)
     int kills, deaths;   // players brought down by this one, and times brought down by a player
     int dates;           // dates in their bag (a party's date stashing counts them)
@@ -1090,6 +1091,8 @@ void Announce(const char *fmt, ...) PRINTF_LIKE(1, 2);
 void SayNear(Vector3 at, float r, const char *fmt, ...) PRINTF_LIKE(3, 4);
 void UpdatePeers(float dt);
 void PeerMoved(Peer *p, Vector3 pos);
+void BringBackIn(int s);
+int ReportedFlags(Peer *p, int flags);
 void DrawPeers(void);
 void DrawInBed(int s, Vector3 at, float facing, Look look);
 int PlayerCount(void);

@@ -131,6 +131,10 @@ async function ready(page) {
   c = await waitFor(cem, 'Cem back in', i => i.royale.phase === 2 && i.royale.out === 0, 60000).catch(e => null);
   const d2 = await waitFor(dee, 'Dee in', i => i.royale.phase === 2 && i.royale.out === 0, 60000).catch(e => null);
   check(!!c && !!d2, 'the next round brings Cem and Dee back in');
+  // And it goes on: it used to end at once, the server still hearing from the last round that they were out.
+  await sleep(3000);
+  h = await hostInfo(ROOM);
+  check(h.royale.phase === 2 && h.royale.alive === 4, `the next round goes on with all four standing (phase ${h.royale.phase}, ${h.royale.alive} standing)`);
   await ann.screenshot({ path: __dirname + '/shots/royale.png' });
 
   await browser.close();
