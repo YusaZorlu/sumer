@@ -397,7 +397,7 @@ static void StartGame(int k)
         pty.round[s] = 0;
         if (!G.peers[s].active) continue;
         pty.joined |= 1u << s;
-        G.peers[s].flags &= ~PF_OUT;
+        BringBackIn(s);
     }
     ApplyRules();
     if (g == PG_DEFENCE) {

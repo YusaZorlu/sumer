@@ -339,7 +339,7 @@ void RoyaleStart(void)
         float a = turn + 2.0f * PI * (float)k / (float)n + RandF(-0.2f, 0.2f), r = RandF(240.0f, 420.0f);
         Vector3 at = ClearNear(STORM_CENTER.x + cosf(a) * r, STORM_CENTER.y + sinf(a) * r, true);
         int s = slots[k];
-        G.peers[s].flags &= ~PF_OUT;
+        BringBackIn(s);
         G.peers[s].kills = G.peers[s].deaths = 0;
         if (s == G.self) RoyaleBegin(at.x, at.z);
         else NetRound(s, at.x, at.z);

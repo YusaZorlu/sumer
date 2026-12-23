@@ -219,6 +219,22 @@ void UpdatePeers(float dt)
     }
 }
 
+// The host puts player s into a new round. What they sent before they heard of it still says they are out, and
+// is not believed: with everyone but the last winner 'out' again, the round ended the moment it began.
+void BringBackIn(int s)
+{
+    G.peers[s].flags &= ~PF_OUT;
+    G.peers[s].backIn = s != G.self;
+}
+
+// A guest's own flags as the host takes them.
+int ReportedFlags(Peer *p, int flags)
+{
+    if (p->backIn && (flags & PF_OUT)) return flags & ~PF_OUT;
+    p->backIn = false;
+    return flags;
+}
+
 // A new place for another player: how fast they came from the last one carries them on until the next
 // (between updates they keep walking instead of stopping and jumping).
 void PeerMoved(Peer *p, Vector3 pos)

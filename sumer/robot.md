@@ -50,13 +50,14 @@ All from the repository root. `tools/out/` is for build products and is git-igno
 | Build the browser version into `web/` (needs Emscripten on PATH: `source emsdk_env.sh`) | `sh build-web.sh` |
 | Build the game's server program into `host/sumer-host` (native; builds `raylib-linux/` the first time) | `sh build-host.sh` |
 | Play the browser version, alone or together | `python3 server.py` then open the address it prints |
-| Logic tests (native, about 235 checks, needs `xvfb` or a display) | `sh tools/harness/run.sh` |
+| Logic tests (native, about 355 checks, needs `xvfb` or a display) | `sh tools/harness/run.sh` |
 | `server.py` with the server program: accounts, rooms, things kept, idle stop, `--max-active` | `python3 tools/server-test.py` |
 | The server program builds the very same world as the browser (needs emsdk and Node.js) | `sh tools/worldcheck.sh` |
 | Browser test build (with `tools/web/testhooks.c`) and the test server program (with `tools/web/hosthooks.c`) | `bash tools/web/build.sh` |
 | Serve the test build on :8123 (`--test`: no work for new accounts, rooms made on demand, `/test/...`) | `sh tools/web/serve.sh &` |
 | Browser suites (players in headless Chromium; needs Playwright, `PLAYWRIGHT=<module path>`) | `sh tools/web/run-suites.sh` |
-| Real-click tests of the production build (serve `web/` on :8124 first) | `node tools/web/click/click3.js`, `flow.js`, `tap.js`, `swing2.js` |
+| The production build played by real clicks and typing (`python3 server.py --port 8124 --data <empty folder>` first) | `node tools/web/click/play.js`; `click3.js` only takes pictures of the language button |
+| A tap that takes the mouse back does not swing (test build, `serve.sh`) | `node tools/web/click/swing2.js` |
 | Strings without a Turkish entry | `python3 tools/trcheck.py src` (only non-text literals such as file names and "WASD" may remain) |
 | Render and check the music | `sh tools/music/render.sh` |
 | Screenshot a panel without playing | `tools/out/harness ui out.png <panel> <lang 0/1>` (panel numbers = `Panel` enum: 4 pause, 5 help) |
@@ -479,6 +480,20 @@ in `src/game.h`) holds the whole world.
   last and go around it), clear of the townsfolk's streets.
 
 ## Traps already hit
+
+- **A guest's word is late.** The second battle royale round ended the moment it began: the host puts everyone back
+  in, but what the guests sent before they heard of it still said `PF_OUT`, so only the last winner was "standing".
+  `BringBackIn`/`ReportedFlags` (players.c) ignore that until the guest has once said it is in. The suite had passed
+  because it only looked for a moment with the round on; check that a state *stays*. When the host changes something a
+  guest also reports, think of the message already under way (`tools/web/royale.js`, `TestRoyale`).
+- **Stopping `server.py`**: since Python 3.12, `async with server` waits for every connection to end by itself. One
+  player at a March of Ages table kept `systemctl restart` hanging until systemd killed it. `main()` now saves the
+  rooms, then ends every connection (`Conn.open`). A connection that has gone silent is pinged in the rooms too
+  (`keep_seat`), and the same account coming back takes its place after `GONE` seconds. `Conn.abort()` is for an other
+  end that takes nothing: `close()` waits behind the queue. Messages are limited over all their parts together.
+- The old click scripts (`flow.js`, `tap.js`) only took pictures and ended with exit 0: since accounts came in they
+  had never got past the login page. `play.js` replaced them and checks. A script with no check proves nothing.
+- A browser suite that needs the bow must click once first: the first click only gives the game the mouse.
 
 - **The coop's dry days** (`G.coopDry`, `CoopHours` in farm.c) once counted while the coop stood empty, so a hen
   bought into a coop dry for 6 days died of thirst at once. They count only while hens live there now, and

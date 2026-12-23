@@ -37,6 +37,7 @@ import urllib.parse
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 4 << 20
+MAX_TABLE = 1 << 20      # the largest message at a March of Ages table, where no account is asked for
 MAX_BODY = 64 << 10
 SEND_BACKLOG = 400
 SESSION_DAYS = 60
@@ -85,8 +86,11 @@ def unmask(data, mask):
 
 class Conn:
     """One WebSocket. Sends go through a queue, so a slow player never holds up the others."""
+    open = set()   # every one there is, to end them when the server stops
 
-    def __init__(self, reader, writer):
+    def __init__(self, reader, writer, most=MAX_MESSAGE):
+        self.most = most   # bytes in one message, all its parts together
+        Conn.open.add(self)
         self.reader = reader
         self.writer = writer
         self.queue = asyncio.Queue()
@@ -105,10 +109,16 @@ class Conn:
         except (ConnectionError, OSError):
             pass
         self.closed = True
+        Conn.open.discard(self)
         try:
             self.writer.close()
         except (ConnectionError, OSError):
             pass
+
+    def abort(self):
+        """Ends it at once, for an other end that no longer answers: recv() returns None and its seat is freed."""
+        self.closed = True
+        self.writer.transport.abort()
 
     def frame(self, opcode, payload):
         n = len(payload)
@@ -124,7 +134,7 @@ class Conn:
         if self.closed:
             return
         if self.queue.qsize() > SEND_BACKLOG:
-            self.close()
+            self.abort()   # not close(): that waits its turn behind everything the other end is not taking
             return
         self.queue.put_nowait(self.frame(0x2, payload))
 
@@ -136,7 +146,7 @@ class Conn:
 
     async def recv(self):
         """The next whole binary message, or None once the other end is gone."""
-        parts = []
+        parts, size = [], 0
         try:
             while True:
                 head = await self.reader.readexactly(2)
@@ -147,7 +157,8 @@ class Conn:
                     n = struct.unpack(">H", await self.reader.readexactly(2))[0]
                 elif n == 127:
                     n = struct.unpack(">Q", await self.reader.readexactly(8))[0]
-                if n > MAX_MESSAGE:
+                size += n if opcode < 0x8 else 0
+                if n > self.most or size > self.most:
                     return None
                 mask = await self.reader.readexactly(4) if masked else b""
                 data = await self.reader.readexactly(n) if n else b""
@@ -156,7 +167,7 @@ class Conn:
                 if opcode == 0x8:
                     return None
                 if opcode == 0x9:
-                    if not self.closed:
+                    if not self.closed and self.queue.qsize() <= SEND_BACKLOG:
                         self.queue.put_nowait(self.frame(0xA, data))
                     continue
                 if opcode == 0xA:
@@ -417,16 +428,18 @@ ROOMS = {}
 # the other seat and says when the other sits down or leaves. Nothing is kept, and no account is needed.
 TABLES = {n: [None, None] for n in (1, 2, 3)}
 TABLE_PING = 20   # seconds between pings to a seat (1 with --test)
+GAME_PING = 5     # and to a player in one of Sumer's rooms (1 with --test)
+GONE = 12         # a player not heard from for this long may be replaced by the same account coming back (4 with --test)
 
 
-async def keep_seat(conn, every):
+async def keep_seat(conn, every, misses=3):
     """Pings a seat every few seconds, which browsers answer by themselves. A player waiting at a table sends
-    nothing, and proxies close a quiet connection (Cloudflare after 100 s); a seat that has not answered for three
-    pings is let go, so a phone that lost its signal does not hold a table."""
+    nothing, and proxies close a quiet connection (Cloudflare after 100 s); a seat that has not answered for
+    'misses' pings is let go, so a phone that lost its signal does not hold a table or a place in a room."""
     while not conn.closed:
         await asyncio.sleep(every)
-        if time.monotonic() - conn.heard > 3 * every:
-            conn.writer.transport.abort()   # its recv() ends, and serve_table frees the seat
+        if time.monotonic() - conn.heard > misses * every:
+            conn.abort()   # its recv() ends, and whoever serves it frees the seat
             return
         if not conn.closed:
             conn.queue.put_nowait(conn.frame(0x9, b""))
@@ -461,6 +474,8 @@ async def serve_table(conn, n):
                 if seat == 0:   # the game was in the host's browser: the table empties
                     seats[1] = None
                     other.close()
+
+
 PLAYING = {}   # account name (lower case) -> the room they are in
 STARTING = None   # rooms start and stop one at a time (an asyncio.Lock)
 
@@ -476,6 +491,16 @@ async def serve_player(conn, room, name):
     if room is None:
         conn.send(bytes([S_NOHOST]))
         return
+    if name.lower() in PLAYING:
+        # Still in a room by a connection that has gone silent (a phone that lost its signal): that one ends, and
+        # the player is let back in. One that still answers keeps its place.
+        for old in [g for r in ROOMS.values() for g in list(r.guests.values()) if g.name.lower() == name.lower()]:
+            if time.monotonic() - old.conn.heard > (4 if ARGS.test else GONE):
+                old.conn.abort()
+        for _ in range(20):
+            if name.lower() not in PLAYING:
+                break
+            await asyncio.sleep(0.05)
     if name.lower() in PLAYING:
         conn.send(bytes([S_TAKEN]))
         return
@@ -505,6 +530,7 @@ async def serve_player(conn, room, name):
     raw = name.encode()
     room.send(bytes([S_JOIN, gid, len(raw)]) + raw + struct.pack("<H", len(things)) + things)
     log("room %s: %s joined (%d here)" % (room.id, name, len(room.guests)))
+    ping = asyncio.ensure_future(keep_seat(conn, 1 if ARGS.test else GAME_PING, 12))   # let go after a minute without a sign of life
     try:
         while True:
             msg = await conn.recv()
@@ -517,6 +543,7 @@ async def serve_player(conn, room, name):
                 except (ConnectionError, OSError, AttributeError):
                     pass
     finally:
+        ping.cancel()
         if room.guests.get(gid) is guest:
             del room.guests[gid]
             room.send(bytes([S_LEAVE, gid]))
@@ -753,7 +780,7 @@ async def handle(reader, writer):
             writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           "Sec-WebSocket-Accept: %s\r\n\r\n" % accept).encode("latin1"))
             await writer.drain()
-            conn = Conn(reader, writer)
+            conn = Conn(reader, writer, MAX_TABLE)
             try:
                 table = int(req.query.get("table", ["0"])[0])
             except ValueError:
@@ -897,11 +924,19 @@ async def main():
         print("  On your network:   http://%s:%d/" % (address, ARGS.port))
     print("Servers: %s (at most %d at once). Accounts in %s. Ctrl+C stops." % (", ".join(r.title for r in ROOMS.values()), ARGS.max_active, ARGS.data))
     try:
-        async with server:
-            await stop.wait()
+        await stop.wait()
     finally:
+        # The worlds first, then every connection still open. (Not "async with server": since Python 3.12 it waits
+        # for all of them to end by themselves, so one player at a March of Ages table kept the server from
+        # stopping until systemd killed it.)
+        server.close()
         for room in ROOMS.values():
             await room.stop()
+        for conn in list(Conn.open):
+            conn.close()
+        await asyncio.sleep(0.2)
+        for conn in list(Conn.open):
+            conn.abort()
 
 
 if __name__ == "__main__":

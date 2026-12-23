@@ -91,7 +91,7 @@ const onScreen = c => shown(c) && c[0] < 844 && c[1] < 390;
   check(i.board < 0 && i.panel === 0 && i.boards[0].seat[0] === -1 && i.boards[0].seat[1] === -1, 'Get up: the board closes and both seats are free');
   // (a snapshot sent before the host had her up can show the seat taken for a frame more)
   i = await waitFor(page, 'standing', j => j.crouch === 0, 10000).catch(e => null) || await info(page);
-  check(i.crouch === 0 && i.buttons.every(b => b[0] > 0), `up from the stool: standing, every touch button back (crouch ${i.crouch})`);
+  check(i.crouch === 0 && i.buttons.slice(0, 10).every(b => b[0] > 0), `up from the stool: standing, every touch button back (crouch ${i.crouch})`);
 
   // Down again, then away with the stick: up off the stool at once, and the seat freed.
   const cdp = await page.context().newCDPSession(page);

@@ -155,6 +155,8 @@ async function game(kind) {
   await sleep(800);
   const box = await g.bob.evaluate(() => { const r = Module.canvas.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   await g.bob.mouse.move(box.x, box.y);
+  await g.bob.mouse.click(box.x, box.y);   // the first click only gives the game the mouse
+  await sleep(800);
   await g.bob.mouse.down();
   await sleep(600);
   const before = await info(g.bob);

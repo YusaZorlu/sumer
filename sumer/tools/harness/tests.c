@@ -2622,6 +2622,14 @@ static void TestRoyale(void)
     Check(RoyaleCountdown() > 9.0f, "both ready again: the next round counts down (%.1f s)", RoyaleCountdown());
     RoyaleCountdownTo(0.01f);
     RoyaleUpdate(0.02f);
+    // What Bob sent before he heard of the new round still says he is out: the round must not end on that.
+    int stale = ReportedFlags(&G.peers[1], PF_GROUND | PF_OUT);
+    G.peers[1].flags = stale;
+    RoyaleUpdate(0.016f);
+    bool on = RoyalePhase() == RP_RUN && RoyaleAlive() == 2;
+    int in = ReportedFlags(&G.peers[1], PF_GROUND), fell = ReportedFlags(&G.peers[1], PF_GROUND | PF_OUT);
+    Check(on && !(stale & PF_OUT) && !(in & PF_OUT) && (fell & PF_OUT),
+          "the next round goes on though Bob's last message from the old one says he is out; once heard back in, his fall counts");
     HurtPlayerFrom(500, BY_STORM, NULL);
     SyncSelf();
     RoyaleUpdate(0.016f);
